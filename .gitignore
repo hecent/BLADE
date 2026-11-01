@@ -181,3 +181,7 @@ _site/
 
 # Apple File System
 .DS_Store
+
+# EasySAT build output
+iohblade/benchmarks/sat/easysat/**/EasySAT
+iohblade/benchmarks/sat/easysat/**/*.o
