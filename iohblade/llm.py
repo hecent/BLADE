@@ -283,7 +283,7 @@ class LLM(ABC):
         Raises:
             NoCodeException: If no code block is found within the message.
         """
-        pattern = r"```(?:python)?\n(.*?)\n```"
+        pattern = self.code_pattern
         match = re.search(pattern, message, re.DOTALL | re.IGNORECASE)
         if match:
             return match.group(1)

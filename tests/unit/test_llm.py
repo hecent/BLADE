@@ -130,6 +130,19 @@ def test_llm_sample_solution_good_code():
     assert "class MyAlgo" in sol.code
 
 
+def test_llm_extract_algorithm_code_uses_custom_code_pattern():
+    class DummyLLM(LLM):
+        def _query(self, session: list):
+            return ""
+
+    message = "# Description: x\n```cpp\nint f() { return 1; }\n```"
+    default = DummyLLM(api_key="x", model="y")
+    assert "Could not extract" in default.extract_algorithm_code(message)
+
+    cpp = DummyLLM(api_key="x", model="y", code_pattern=r"```(?:cpp)?\n(.*?)\n```")
+    assert cpp.extract_algorithm_code(message) == "int f() { return 1; }"
+
+
 def test_openai_llm_init():
     # We won't actually call OpenAI's API. Just ensure it can be constructed.
     llm = OpenAI_LLM(api_key="fake_key", model="gpt-3.5-turbo")
