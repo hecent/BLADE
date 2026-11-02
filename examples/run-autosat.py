@@ -58,10 +58,18 @@ if __name__ == "__main__":
     budget = 10
 
     # AutoSAT's (1+1) EA: one parent, one offspring, keep the better solver.
+    # Like the paper, the search starts from EasySAT's own heuristics; this
+    # first evaluation counts towards the budget.
+    baseline = Solution(
+        code=problem.baseline_heuristics,
+        name="EasySAT",
+        description="Baseline EasySAT heuristics.",
+    )
     llamea = LLaMEA(
         llm,
         budget=budget,
         name="LLaMEA-1+1",
+        initial_solutions=[baseline],
         mutation_prompts=[
             "Rewrite one or more of the nine heuristic functions to make "
             "the solver faster on these instances, keeping it correct."
