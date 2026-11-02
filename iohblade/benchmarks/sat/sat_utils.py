@@ -135,13 +135,14 @@ _HEADER_RE = re.compile(
 )
 
 
-def extract_functions(region):
+def extract_functions(region, require_all=True):
     """Split a heuristics region into its ``Solver::`` function definitions.
 
-    Enforces the AutoSAT rules: exactly the nine heuristic functions, each
+    Enforces the AutoSAT rules: only the nine heuristic functions, each
     defined once, and nothing else at top level (no helper functions, global
     variables, or preprocessor directives). Also rejects forbidden
-    identifiers. Returns a dict mapping function name to its source text.
+    identifiers. With ``require_all`` every one of the nine must be present.
+    Returns a dict mapping function name to its source text.
     """
     masked = _mask_comments_and_strings(region)
 
@@ -208,12 +209,32 @@ def extract_functions(region):
         )
 
     missing = [f for f in HEURISTIC_FUNCTIONS if f not in functions]
-    if missing:
+    if require_all and missing:
         raise HeuristicsError(
             "All nine heuristic functions must be defined; missing: "
             + ", ".join(missing)
         )
     return functions
+
+
+def merge_functions(parent_code, child_code, names):
+    """Replace the functions ``names`` of the parent heuristics with those in
+    the child, keeping every other parent function unchanged.
+
+    The child may contain all nine functions or only the replaced ones.
+    Returns the merged region including the markers.
+    """
+    parent = extract_functions(normalize_region(parent_code))
+    child = extract_functions(normalize_region(child_code), require_all=False)
+    missing = [n for n in names if n not in child]
+    if missing:
+        raise HeuristicsError(
+            "The answer must contain the function(s) to rewrite; missing: "
+            + ", ".join(missing)
+        )
+    merged = {f: child[f] if f in names else parent[f] for f in HEURISTIC_FUNCTIONS}
+    body = "\n\n".join(merged[f] for f in HEURISTIC_FUNCTIONS)
+    return f"{BEGIN_MARKER}\n{body}\n{END_MARKER}"
 
 
 def parse_dimacs(path):

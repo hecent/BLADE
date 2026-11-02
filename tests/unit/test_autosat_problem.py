@@ -18,6 +18,8 @@ from iohblade.benchmarks.sat.sat_utils import (
     check_model,
     extract_functions,
     get_region,
+    merge_functions,
+    normalize_region,
     par2,
     parse_dimacs,
     parse_solver_output,
@@ -244,3 +246,87 @@ def test_to_dict(problem):
     d = problem.to_dict()
     assert d["timeout"] == 2 and d["n_train"] == 2 and d["n_test"] == 1
     assert len(d["template_sha256"]) == 12
+
+
+# --- ModularEA support ---------------------------------------------------
+
+
+def test_merge_functions_takes_only_chosen_functions(problem):
+    base = problem.baseline_heuristics
+    child = replace_function(base, "rephase", "    rephases = 0;")
+    child = replace_function(child, "reduce", "    reduces = 0;")
+    merged = extract_functions(merge_functions(base, child, ["rephase"]))
+    original = extract_functions(base)
+    assert "rephases = 0;" in merged["rephase"]
+    assert merged["reduce"] == original["reduce"]  # not chosen, so unchanged
+    assert merged["bump_var"] == original["bump_var"]
+
+
+def test_merge_functions_accepts_partial_answer_and_rejects_missing(problem):
+    base = problem.baseline_heuristics
+    partial = "void Solver::rephase() {\n    rephases = 0;\n}"
+    merged = extract_functions(merge_functions(base, partial, ["rephase"]))
+    assert len(merged) == 9 and "rephases = 0;" in merged["rephase"]
+    with pytest.raises(HeuristicsError, match="missing: reduce"):
+        merge_functions(base, partial, ["rephase", "reduce"])
+
+
+def test_prompt_uses_cpp_role(problem):
+    assert "C++" in problem.role_prompt and "Python" not in problem.role_prompt
+    assert problem.get_prompt().startswith(problem.role_prompt)
+    assert problem.components == [
+        "restart",
+        "restart_condition",
+        "restart_condition_update",
+        "reduce",
+        "reduce_condition",
+        "rephase",
+        "rephase_condition",
+        "bump_var",
+        "bump_var_heuristic",
+    ]
+
+
+def test_modular_ea_on_autosat(instances):
+    from iohblade.llm import LLM
+    from iohblade.methods import ModularEA
+
+    class RecordingAutoSAT(AutoSAT):
+        # Evaluate in-process (skipping BLADE's virtualenv) and record calls.
+        seen = []
+
+        def __call__(self, solution, logger=None):
+            self.seen.append(solution)
+            return self.evaluate(solution)
+
+    problem = RecordingAutoSAT(
+        [instances["SAT"], instances["UNSAT"]],
+        expected={str(p): s for s, p in instances.items()},
+        timeout=2,
+    )
+    base = problem.baseline_heuristics
+    # The reply edits two functions; only chosen ones may be merged in.
+    reply = base.replace("rephase_limit += 8192", "rephase_limit += 4096")
+    reply = reply.replace("reduce_limit += 512", "reduce_limit += 1024")
+
+    class ScriptedLLM(LLM):
+        def _query(self, s, **kwargs):
+            return f"# Description: tweak\n```cpp\n{reply}\n```"
+
+    np.random.seed(0)
+    llm = ScriptedLLM(api_key="x", model="y", code_pattern=CPP_CODE_PATTERN)
+    best = ModularEA(llm, budget=12, initial_solution=base)(problem)
+
+    assert len(problem.seen) == 12 and np.isfinite(best.fitness)
+    by_id = {s.id: s for s in problem.seen}
+    for child in problem.seen[1:]:
+        assert np.isfinite(child.fitness), child.feedback
+        chosen = child.metadata["mutated_components"]
+        parent = extract_functions(normalize_region(by_id[child.parent_ids[0]].code))
+        merged = extract_functions(normalize_region(child.code))
+        for name in problem.components:
+            if name not in chosen:
+                assert merged[name] == parent[name], name
+        assert ("4096" in merged["rephase"]) == (
+            "rephase" in chosen or "4096" in parent["rephase"]
+        )

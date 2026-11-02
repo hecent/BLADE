@@ -1,8 +1,9 @@
 from .funsearch import funsearch
-from .llamea import LLaMEA
-from .random_search import RandomSearch
 from .lhns import LHNS_Method
+from .llamea import LLaMEA
 from .mcts_ahd import MCTS_Method
+from .modular_ea import ModularEA
+from .random_search import RandomSearch
 
 try:
     from .eoh import EoH
@@ -14,6 +15,7 @@ except Exception:  # pragma: no cover - optional dependency
 
 __all__ = [
     "LLaMEA",
+    "ModularEA",
     "RandomSearch",
     "EoH",
     "funsearch",

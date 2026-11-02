@@ -12,7 +12,13 @@ from ..solution import Solution
 
 class LLaMEA(Method):
     def __init__(
-        self, llm: LLM, budget: int, name="LLaMEA", initial_solutions=None, **kwargs
+        self,
+        llm: LLM,
+        budget: int,
+        name="LLaMEA",
+        initial_solutions=None,
+        role_prompt=None,
+        **kwargs,
     ):
         """
         Initializes the LLaMEA algorithm within the benchmarking framework.
@@ -26,6 +32,9 @@ class LLaMEA(Method):
                 seed the first parent population with, e.g. a known baseline.
                 They are evaluated before evolution starts and count towards
                 the budget; LLaMEA generates the remaining parents as usual.
+            role_prompt (str, optional): Role prepended to every prompt.
+                Defaults to the problem's ``role_prompt`` attribute if it has
+                one, otherwise a generic Python programmer role.
             kwargs: Additional arguments for configuring LLaMEA.
         """
         super().__init__(llm, budget, name)
@@ -34,6 +43,7 @@ class LLaMEA(Method):
                 "initial_solutions is not supported with evaluate_population."
             )
         self.initial_solutions = list(initial_solutions or [])
+        self.role_prompt = role_prompt
         self.kwargs = kwargs
 
     def __call__(self, problem: Problem):
@@ -46,7 +56,7 @@ class LLaMEA(Method):
         self.llamea_instance = LLAMEA_Algorithm(
             f=problem,  # Ensure evaluation integrates with our framework
             llm=self.llm,
-            role_prompt="You are an excellent Python programmer.",  # not needed, it is part of the task prompt.
+            role_prompt=self._resolve_role_prompt(problem),
             task_prompt=problem.task_prompt,
             example_prompt=problem.example_prompt,
             output_format_prompt=problem.format_prompt,
@@ -65,6 +75,13 @@ class LLaMEA(Method):
                 individual.fitness = self.llamea_instance.worst_value
             self.llamea_instance.population.append(individual)
         return self.llamea_instance.run()
+
+    def _resolve_role_prompt(self, problem):
+        if self.role_prompt is not None:
+            return self.role_prompt
+        return getattr(
+            problem, "role_prompt", "You are an excellent Python programmer."
+        )
 
     @staticmethod
     def _fresh_solution(seed):
@@ -88,6 +105,7 @@ class LLaMEA(Method):
         return {
             "method_name": self.name if self.name != None else "LLaMEA",
             "budget": self.budget,
+            "role_prompt": self.role_prompt,
             "initial_solutions": [
                 self._fresh_solution(s).name for s in self.initial_solutions
             ],
