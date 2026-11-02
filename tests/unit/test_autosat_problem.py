@@ -330,3 +330,22 @@ def test_modular_ea_on_autosat(instances):
         assert ("4096" in merged["rephase"]) == (
             "rephase" in chosen or "4096" in parent["rephase"]
         )
+
+
+def test_load_instance_folder(tmp_path):
+    import json
+
+    from iohblade.benchmarks.sat.sat_utils import load_instance_folder
+
+    for i in range(10):
+        write_dimacs(tmp_path / f"i{i}.cnf", 3, [[1, 2, 3]])
+    labels = {f"i{i}.cnf": "SAT" for i in range(5)}
+    (tmp_path / "labels.json").write_text(json.dumps({"labels": labels}))
+
+    train, test, expected = load_instance_folder(tmp_path, test_fraction=0.3)
+    assert len(train) == 7 and len(test) == 3
+    assert not set(train) & set(test)
+    assert expected[str(tmp_path / "i0.cnf")] == "SAT"
+    assert expected[str(tmp_path / "i9.cnf")] is None
+    assert load_instance_folder(tmp_path, test_fraction=0.3)[1] == test
+    assert load_instance_folder(tmp_path, test_fraction=0.3, seed=1)[1] != test

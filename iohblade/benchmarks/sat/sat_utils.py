@@ -5,8 +5,10 @@ Only the standard library is used so the module can be imported inside the
 lightweight evaluation environment that BLADE creates for each problem.
 """
 
+import json
 import random
 import re
+from pathlib import Path
 
 BEGIN_MARKER = "// BEGIN HEURISTICS"
 END_MARKER = "// END HEURISTICS"
@@ -318,3 +320,28 @@ def par2(cpu_times, timeout):
         t if t is not None and t <= timeout else 2 * timeout for t in cpu_times
     ]
     return sum(penalised) / len(penalised)
+
+
+def load_instance_folder(folder, test_fraction=0.4, seed=0):
+    """Split the ``*.cnf`` files in ``folder`` into train and test sets.
+
+    Statuses are read from ``folder/labels.json`` if present, a JSON object
+    whose "labels" entry maps file names to "SAT", "UNSAT" or null. The split
+    is a seeded shuffle of the sorted file names, so it is reproducible.
+
+    Returns ``(train_paths, test_paths, expected)`` where ``expected`` maps
+    each path (as a string) to its status, ready for ``AutoSAT``.
+    """
+    folder = Path(folder)
+    paths = sorted(folder.glob("*.cnf"))
+    if not paths:
+        raise FileNotFoundError(f"No .cnf files in {folder}")
+    labels_file = folder / "labels.json"
+    labels = (
+        json.loads(labels_file.read_text())["labels"] if labels_file.exists() else {}
+    )
+    random.Random(seed).shuffle(paths)
+    n_test = round(test_fraction * len(paths))
+    test, train = sorted(paths[:n_test]), sorted(paths[n_test:])
+    expected = {str(p): labels.get(p.name) for p in paths}
+    return train, test, expected
