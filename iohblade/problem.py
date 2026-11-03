@@ -68,24 +68,30 @@ def simplify_subprocess_error(stderr: str, solution=None):
 def evaluate_in_subprocess(problem, conn, solution):
     """Evaluate a solution in a dedicated virtual environment."""
     proc = None
+    solution_pickle = script_path = result_pickle = None
     try:
         env_path = problem._env_path
         python_bin = problem._python_bin
 
+        # Copies of a problem (e.g. parallel runs in an Experiment) share one
+        # env, so every file of this evaluation gets a unique name.
+        token = uuid.uuid4().hex
         problem_pickle = env_path / "problem.pkl"
-        solution_pickle = env_path / f"solution_{uuid.uuid4().hex}.pkl"
-        result_pickle = (
-            Path(tempfile.gettempdir()) / f"blade_result_{uuid.uuid4().hex}.pkl"
-        )
+        solution_pickle = env_path / f"solution_{token}.pkl"
+        script_path = env_path / f"run_eval_{token}.py"
+        result_pickle = Path(tempfile.gettempdir()) / f"blade_result_{token}.pkl"
         problem_copy = copy.deepcopy(problem)
         problem_copy.logger = None
         if not os.path.exists(problem_pickle):
-            with open(problem_pickle, "wb") as f:
+            # Write then rename so a concurrent evaluation never reads a
+            # partially written pickle.
+            tmp_pickle = env_path / f"problem_{token}.pkl.tmp"
+            with open(tmp_pickle, "wb") as f:
                 cloudpickle.dump(problem_copy, f)
+            os.replace(tmp_pickle, problem_pickle)
         with open(solution_pickle, "wb") as f:
             cloudpickle.dump(solution, f)
 
-        script_path = env_path / "run_eval.py"
         imports_block = getattr(problem, "imports", "")
         script_path.write_text(
             (f"{imports_block}\n" if imports_block else "")
@@ -159,6 +165,12 @@ def evaluate_in_subprocess(problem, conn, solution):
         if proc and proc.poll() is None:
             proc.kill()
             proc.communicate()
+        for path in (solution_pickle, script_path, result_pickle):
+            if path is not None:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
         conn.close()
 
 

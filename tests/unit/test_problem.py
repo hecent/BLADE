@@ -103,3 +103,43 @@ def test_timeout_cleans_child_processes():
     after = _active_run_eval_processes()
 
     assert not after or after == before
+
+
+class EchoProblem(Problem):
+    """Scores each solution with the number written in its code."""
+
+    def get_prompt(self):
+        return "Prompt"
+
+    def evaluate(self, s):
+        s.set_scores(float(s.code), "ok")
+        return s
+
+    def test(self, s):
+        return s
+
+    def to_dict(self):
+        return {}
+
+
+def test_concurrent_evaluations_sharing_an_env_keep_their_results():
+    # Experiment creates the env once and deep-copies the problem per run, so
+    # parallel runs evaluate through the same env directory at the same time.
+    import copy
+    from concurrent.futures import ThreadPoolExecutor
+
+    problem = EchoProblem(eval_timeout=60)
+    problem._ensure_env()
+    try:
+        copies = [copy.deepcopy(problem) for _ in range(8)]
+        for _ in range(3):
+            with ThreadPoolExecutor(len(copies)) as pool:
+                results = list(
+                    pool.map(
+                        lambda i: copies[i](Solution(code=str(i))), range(len(copies))
+                    )
+                )
+            for i, sol in enumerate(results):
+                assert sol.fitness == float(i), sol.feedback
+    finally:
+        problem.cleanup()
