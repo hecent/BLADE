@@ -25,6 +25,7 @@ SOFTWARE.
 ************************************************************************************/
 #include "EasySAT.hpp"
 #include <fstream>
+#include <algorithm>    // available to the heuristics, e.g. std::sort in reduce
 
 #define value(lit) (lit > 0 ? value[lit] : -value[-lit])    // Get the value of a literal
 #define watch(id) (watches[vars + id])                      // Remapping a literal [-maxvar, +maxvar] to its watcher.

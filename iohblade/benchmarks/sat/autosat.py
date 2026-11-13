@@ -123,8 +123,10 @@ Rules:
 1) Return all nine functions with their original signatures, and change at
    least one of them meaningfully (not just a synonymous rewrite).
 2) Do not define any other functions, global variables, macros or #includes.
-   You may use the members of `Solver` declared in EasySAT.hpp and local
-   variables inside the functions.
+   You may use the members of `Solver` declared in EasySAT.hpp, local
+   variables inside the functions, and the standard library headers the
+   solver already includes (<vector>, <fstream>, <algorithm>, e.g.
+   std::sort).
 3) Do not print anything, read or write files, or start processes.
 4) The solver must stay correct: wrong answers, crashes and compile errors
    score -inf. In particular, `reduce` must keep the clause database and the

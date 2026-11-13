@@ -359,3 +359,17 @@ def test_load_instance_folder(tmp_path):
     assert expected[str(tmp_path / "i9.cnf")] is None
     assert load_instance_folder(tmp_path, test_fraction=0.3)[1] == test
     assert load_instance_folder(tmp_path, test_fraction=0.3, seed=1)[1] != test
+
+
+def test_heuristics_can_use_std_sort(problem):
+    # Evaluation 8 of the queen6_6 demo failed to compile on std::sort
+    # before the template included <algorithm>.
+    code = replace_function(
+        problem.baseline_heuristics,
+        "rephase_condition",
+        "    std::vector<int> v{3, 1, 2};\n"
+        "    std::sort(v.begin(), v.end());\n"
+        "    return v.at(0) == 1 && rephases >= rephase_limit;",
+    )
+    sol = problem.evaluate(Solution(code=code))
+    assert np.isfinite(sol.fitness), sol.feedback
