@@ -6,7 +6,7 @@ from iohblade.benchmarks.sat.sat_utils import random_3sat, write_dimacs
 from iohblade.experiment import Experiment
 from iohblade.llm import Gemini_LLM
 from iohblade.loggers import ExperimentLogger
-from iohblade.methods import LLaMEA
+from iohblade.methods import LLaMEA, ModularEA
 from iohblade.solution import Solution
 
 
@@ -57,14 +57,14 @@ if __name__ == "__main__":
     llm = Gemini_LLM(api_key, "gemini-3.5-flash-lite", code_pattern=CPP_CODE_PATTERN)
     budget = 10
 
-    # AutoSAT's (1+1) EA: one parent, one offspring, keep the better solver.
-    # Like the paper, the search starts from EasySAT's own heuristics; this
-    # first evaluation counts towards the budget.
+    # Like the paper, both searches start from EasySAT's own heuristics;
+    # this first evaluation counts towards the budget.
     baseline = Solution(
         code=problem.baseline_heuristics,
         name="EasySAT",
         description="Baseline EasySAT heuristics.",
     )
+    # (1+1) LLaMEA: the LLM may rewrite any of the nine functions.
     llamea = LLaMEA(
         llm,
         budget=budget,
@@ -78,11 +78,19 @@ if __name__ == "__main__":
         n_offspring=1,
         elitism=True,
     )
+    # AutoSAT_EA (Algorithm 3 of the paper): each step rewrites only
+    # l ~ Bin(9, 1/9) randomly chosen functions (l = 0 is resampled).
+    autosat_ea = ModularEA(
+        llm,
+        budget=budget,
+        name="AutoSAT-EA",
+        initial_solution=baseline,
+    )
 
     os.makedirs("results", exist_ok=True)
     logger = ExperimentLogger(f"results/{problem.name}")
     experiment = Experiment(
-        methods=[llamea],
+        methods=[llamea, autosat_ea],
         problems=[problem],
         runs=1,
         budget=budget,

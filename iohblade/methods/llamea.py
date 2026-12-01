@@ -260,6 +260,7 @@ class LLaMEA(Method):
         name="LLaMEA",
         variant: str = "llamea",
         initial_solutions=None,
+        role_prompt=None,
         **kwargs,
     ):
         """
@@ -287,6 +288,9 @@ class LLaMEA(Method):
                 baseline. They are evaluated before evolution starts and
                 count towards the budget; LLaMEA generates the remaining
                 parents as usual.
+            role_prompt (str, optional): Role prepended to every prompt.
+                Defaults to the problem's ``role_prompt`` attribute if it
+                has one, otherwise a generic Python programmer role.
             kwargs: Additional arguments for configuring LLaMEA.
 
         Raises:
@@ -300,6 +304,7 @@ class LLaMEA(Method):
                 "initial_solutions is not supported with evaluate_population."
             )
         self.initial_solutions = list(initial_solutions or [])
+        self.role_prompt = role_prompt
         self.variant, self._variant_cls = resolve_variant(variant)
         if self.variant != "llamea" and name == "LLaMEA":
             name = f"LLaMEA-{self.variant.upper()}"
@@ -369,7 +374,7 @@ class LLaMEA(Method):
         self.llamea_instance = algorithm(
             f=problem,  # Ensure evaluation integrates with our framework
             llm=self.llm,
-            role_prompt="You are an excellent Python programmer.",  # not needed, it is part of the task prompt.
+            role_prompt=self._resolve_role_prompt(problem),
             task_prompt=task_prompt,
             example_prompt=problem.example_prompt,
             output_format_prompt=problem.format_prompt,
@@ -395,6 +400,13 @@ class LLaMEA(Method):
         self.pareto_front = list(result or [])
         return _representative(self.pareto_front, minimization)
 
+    def _resolve_role_prompt(self, problem):
+        if self.role_prompt is not None:
+            return self.role_prompt
+        return getattr(
+            problem, "role_prompt", "You are an excellent Python programmer."
+        )
+
     @staticmethod
     def _fresh_solution(seed):
         """Copy a seed into a new Solution so each run gets its own id."""
@@ -419,6 +431,7 @@ class LLaMEA(Method):
             "budget": self.budget,
             "variant": self.variant,
             "multi_objective": self.is_multi_objective,
+            "role_prompt": self.role_prompt,
             "initial_solutions": [
                 self._fresh_solution(s).name for s in self.initial_solutions
             ],

@@ -1,6 +1,7 @@
 # isort: skip_file  (import order resolves circular imports; keep it)
 from .funsearch import FunSearch, funsearch
 from .llamea import LLaMEA
+from .modular_ea import ModularEA
 from .random_search import RandomSearch
 from .shinka_evolve import ShinkaEvolve
 from .lhns import LHNS_Method
@@ -26,6 +27,7 @@ except Exception:  # pragma: no cover - optional dependency
 
 __all__ = [
     "LLaMEA",
+    "ModularEA",
     "RandomSearch",
     "EoH",
     "FunSearch",

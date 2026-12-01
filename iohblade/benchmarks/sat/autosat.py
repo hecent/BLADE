@@ -24,6 +24,7 @@ from .sat_utils import (
     check_model,
     extract_functions,
     get_region,
+    merge_functions,
     normalize_region,
     par2,
     parse_dimacs,
@@ -103,9 +104,15 @@ class AutoSAT(Problem):
         self.sources = {f: (TEMPLATE_DIR / f).read_text() for f in TEMPLATE_FILES}
         self.baseline_heuristics = get_region(self.sources["EasySAT.cpp"]).strip("\n")
 
+        # Prepended to the task prompt by methods that support it (LLaMEA,
+        # ModularEA), replacing their default Python-oriented role.
+        self.role_prompt = (
+            "You are a SAT solver researcher and an excellent C++ programmer.\n"
+        )
+        self.components = list(HEURISTIC_FUNCTIONS)
         self.task_prompt = f"""
-You are a SAT solver researcher trying to improve the heuristics of EasySAT,
-a CDCL SAT solver written in C++. Your goal is to make it solve the target
+Your task is to improve the heuristics of EasySAT, a CDCL SAT solver
+written in C++. Your goal is to make it solve the target
 SAT instances faster: fitness is minus the PAR-2 score (average CPU time,
 with unsolved instances counted as 2 * {timeout} s), so higher is better.
 
@@ -153,7 +160,18 @@ heuristics region, including all nine functions, in a single code block:
 """
 
     def get_prompt(self):
-        return self.task_prompt + self.example_prompt + self.format_prompt
+        return (
+            self.role_prompt
+            + self.task_prompt
+            + self.example_prompt
+            + self.format_prompt
+        )
+
+    def merge_components(self, parent_code, child_code, names):
+        """Parent heuristics with only the functions ``names`` taken from the
+        child; used by ModularEA. Raises HeuristicsError if they are missing
+        or the child is malformed."""
+        return merge_functions(parent_code, child_code, names)
 
     def evaluate(self, solution: Solution):
         return self._evaluate_on(solution, self.training_instances)
