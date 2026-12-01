@@ -1,4 +1,5 @@
 import importlib.util
+import math
 import re
 import textwrap
 from typing import Any, Iterable
@@ -9,6 +10,7 @@ from llamea import get_variant
 from ..llm import LLM
 from ..method import Method
 from ..problem import Problem
+from ..solution import Solution
 
 # We import the LLaMEA algorithm directly from the pypi package. This has the advantage that we can easily get the latest version.
 
@@ -252,7 +254,13 @@ def _representative(front: list, minimisation: bool):
 
 class LLaMEA(Method):
     def __init__(
-        self, llm: LLM, budget: int, name="LLaMEA", variant: str = "llamea", **kwargs
+        self,
+        llm: LLM,
+        budget: int,
+        name="LLaMEA",
+        variant: str = "llamea",
+        initial_solutions=None,
+        **kwargs,
     ):
         """
         Initializes the LLaMEA algorithm within the benchmarking framework.
@@ -274,13 +282,24 @@ class LLaMEA(Method):
                 ``multi_objective=True``) only runs on multi-objective
                 problems (see :func:`mo_unsupported_reason`); the objective
                 names come from ``multi_objective_keys`` or the problem.
+            initial_solutions (list, optional): Solutions (or code strings)
+                to seed the first parent population with, e.g. a known
+                baseline. They are evaluated before evolution starts and
+                count towards the budget; LLaMEA generates the remaining
+                parents as usual.
             kwargs: Additional arguments for configuring LLaMEA.
 
         Raises:
-            ValueError: For an unknown variant.
+            ValueError: For an unknown variant, or ``initial_solutions``
+                together with ``evaluate_population``.
             ImportError: When feature-guided mutation is requested (directly
                 or by ``variant="sage"``) and xgboost is not installed.
         """
+        if initial_solutions and kwargs.get("evaluate_population"):
+            raise ValueError(
+                "initial_solutions is not supported with evaluate_population."
+            )
+        self.initial_solutions = list(initial_solutions or [])
         self.variant, self._variant_cls = resolve_variant(variant)
         if self.variant != "llamea" and name == "LLaMEA":
             name = f"LLaMEA-{self.variant.upper()}"
@@ -360,12 +379,33 @@ class LLaMEA(Method):
             minimization=minimization,
             **kwargs,
         )
+        # LLaMEA's initialisation only samples n_parents minus the existing
+        # population, so evaluated seeds become parents without LLM calls.
+        for seed in self.initial_solutions:
+            individual = self._fresh_solution(seed)
+            individual.task_prompt = task_prompt
+            individual = self.llamea_instance.evaluate_fitness(individual)
+            if isinstance(individual.fitness, float) and math.isnan(individual.fitness):
+                individual.fitness = self.llamea_instance.worst_value
+            self.llamea_instance.population.append(individual)
 
         result = self.llamea_instance.run()
         if not self.is_multi_objective:
             return result
         self.pareto_front = list(result or [])
         return _representative(self.pareto_front, minimization)
+
+    @staticmethod
+    def _fresh_solution(seed):
+        """Copy a seed into a new Solution so each run gets its own id."""
+        if isinstance(seed, str):
+            return Solution(code=seed, name="InitialSolution", generation=0)
+        return Solution(
+            code=seed.code,
+            name=seed.name,
+            description=seed.description,
+            generation=0,
+        )
 
     def to_dict(self):
         """
@@ -379,6 +419,9 @@ class LLaMEA(Method):
             "budget": self.budget,
             "variant": self.variant,
             "multi_objective": self.is_multi_objective,
+            "initial_solutions": [
+                self._fresh_solution(s).name for s in self.initial_solutions
+            ],
             "kwargs": self.kwargs,
         }
 
