@@ -75,6 +75,7 @@ class BuiltinProblem(StrEnum):
     MATRIX_MULTIPLICATION = "matrix_multiplication"
     TSP = "tsp"
     VRP = "vrp"
+    AUTOSAT = "autosat"
 
 
 class BuiltinSuite(StrEnum):
@@ -545,6 +546,13 @@ _BUILTINS: list[tuple[ComponentKind, StrEnum, str, str, str | None]] = [
         BuiltinProblem.VRP,
         f"{_B}.logistics.vrp:VehicleRoutingProblem",
         "Capacitated vehicle routing problem.",
+        None,
+    ),
+    (
+        ComponentKind.PROBLEM,
+        BuiltinProblem.AUTOSAT,
+        f"{_B}.sat.autosat:AutoSAT",
+        "AutoSAT: heuristics of the EasySAT CDCL solver (C++, needs g++).",
         None,
     ),
     # suites

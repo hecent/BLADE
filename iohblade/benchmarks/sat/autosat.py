@@ -24,6 +24,7 @@ from .sat_utils import (
     check_model,
     extract_functions,
     get_region,
+    load_instance_folder,
     merge_functions,
     normalize_region,
     par2,
@@ -60,7 +61,7 @@ class AutoSAT(Problem):
 
     def __init__(
         self,
-        train_instances,
+        train_instances=None,
         test_instances=None,
         expected=None,
         timeout=60,
@@ -68,10 +69,17 @@ class AutoSAT(Problem):
         memory_mb=4096,
         logger=None,
         name="AutoSAT-EasySAT",
+        instances=None,
+        test_fraction=0.4,
+        split_seed=0,
     ):
         """
+        Give either ``train_instances`` (and optionally ``test_instances``)
+        or ``instances``, a folder that is split into both.
+
         Args:
-            train_instances (list): Paths to DIMACS CNF training instances.
+            train_instances (list, optional): Paths to DIMACS CNF training
+                instances.
             test_instances (list, optional): Paths to held-out CNF instances.
             expected (dict, optional): Maps instance path to "SAT", "UNSAT"
                 or None (unknown). UNSAT answers on unknown instances are
@@ -80,7 +88,28 @@ class AutoSAT(Problem):
                 instances count as 2 * timeout in PAR-2.
             n_workers (int): Instances solved in parallel.
             memory_mb (int): Address-space limit per solver run.
+            instances (str, optional): A folder of ``*.cnf`` files, split
+                into training and test instances with
+                :func:`~iohblade.benchmarks.sat.sat_utils.load_instance_folder`;
+                statuses come from its ``labels.json``, if any, and entries
+                of ``expected`` take precedence.
+            test_fraction (float): Share of ``instances`` held out for testing.
+            split_seed (int): Seed of the train/test split of ``instances``.
+
+        Raises:
+            ValueError: If both or neither of ``train_instances`` and
+                ``instances`` are given.
+            RuntimeError: If g++ is not on the PATH.
         """
+        if (train_instances is None) == (instances is None):
+            raise ValueError("Give either train_instances or an instances folder.")
+        if instances is not None:
+            if test_instances is not None:
+                raise ValueError("test_instances cannot be combined with instances.")
+            train_instances, test_instances, labels = load_instance_folder(
+                instances, test_fraction=test_fraction, seed=split_seed
+            )
+            expected = {**labels, **(expected or {})}
         if shutil.which("g++") is None:
             raise RuntimeError("AutoSAT needs g++ on the PATH to build solvers.")
         train_instances = [str(Path(p)) for p in train_instances]
@@ -99,6 +128,9 @@ class AutoSAT(Problem):
         self.timeout = timeout
         self.n_workers = n_workers
         self.memory_mb = memory_mb
+        self.instances = str(instances) if instances is not None else None
+        self.test_fraction = test_fraction
+        self.split_seed = split_seed
         # Read the template now so it travels with the pickled problem into
         # BLADE's evaluation subprocess.
         self.sources = {f: (TEMPLATE_DIR / f).read_text() for f in TEMPLATE_FILES}
@@ -343,6 +375,9 @@ heuristics region, including all nine functions, in a single code block:
             "memory_mb": self.memory_mb,
             "n_train": len(self.training_instances),
             "n_test": len(self.test_instances),
+            "instances": self.instances,
+            "test_fraction": self.test_fraction if self.instances else None,
+            "split_seed": self.split_seed if self.instances else None,
             "compile_flags": " ".join(COMPILE_FLAGS),
             "template_sha256": template_hash,
         }

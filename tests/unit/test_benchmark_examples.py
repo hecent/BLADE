@@ -18,7 +18,9 @@ from iohblade.utils import first_class_name
 CODE = re.compile(r"```(?:python)?\n(.*?)\n```", re.S)
 
 # Problems that need network data, GPUs or optional dependency groups.
-SKIPPED = {"automl", "kerneltuner", "photonics"}
+# autosat needs g++ and CNF instance files, and its example is C++;
+# tests/unit/test_autosat_problem.py evaluates its baseline instead.
+SKIPPED = {"automl", "kerneltuner", "photonics", "autosat"}
 
 # Default suites (iohblade.benchmarks.suites) combine problems covered
 # elsewhere; tests/unit/test_suites.py checks their contents.

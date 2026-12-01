@@ -373,3 +373,52 @@ def test_heuristics_can_use_std_sort(problem):
     )
     sol = problem.evaluate(Solution(code=code))
     assert np.isfinite(sol.fitness), sol.feedback
+
+
+# --- registry and YAML support -------------------------------------------
+
+
+def test_registered_as_builtin_problem():
+    from iohblade.registry import BuiltinProblem, registry
+
+    assert registry.resolve("problem", BuiltinProblem.AUTOSAT) is AutoSAT
+
+
+def test_shipped_baseline_matches_template(problem):
+    # easysat/baseline_heuristics.cpp is the smoke_test_solution for
+    # `iohblade check`; it must stay identical to the template's region.
+    from iohblade.benchmarks.sat.autosat import TEMPLATE_DIR
+
+    shipped = (TEMPLATE_DIR.parent / "baseline_heuristics.cpp").read_text()
+    assert shipped.strip() == problem.baseline_heuristics.strip()
+
+
+def test_instances_folder_is_split_and_labelled(tmp_path):
+    import json
+
+    for i in range(5):
+        write_dimacs(tmp_path / f"i{i}.cnf", 3, [[1, 2, 3]])
+    labels = {"i0.cnf": "SAT", "i1.cnf": "SAT"}
+    (tmp_path / "labels.json").write_text(json.dumps({"labels": labels}))
+
+    problem = AutoSAT(instances=str(tmp_path), test_fraction=0.4, timeout=2)
+    assert len(problem.training_instances) == 3
+    assert len(problem.test_instances) == 2
+    assert problem.expected[str(tmp_path / "i0.cnf")] == "SAT"
+    d = problem.to_dict()
+    assert d["instances"] == str(tmp_path) and d["split_seed"] == 0
+
+    override = AutoSAT(
+        instances=str(tmp_path), expected={str(tmp_path / "i0.cnf"): "UNSAT"}
+    )
+    assert override.expected[str(tmp_path / "i0.cnf")] == "UNSAT"
+
+
+def test_instances_and_train_instances_are_exclusive(tmp_path):
+    write_dimacs(tmp_path / "a.cnf", 3, [[1, 2, 3]])
+    with pytest.raises(ValueError):
+        AutoSAT()
+    with pytest.raises(ValueError):
+        AutoSAT(train_instances=[tmp_path / "a.cnf"], instances=str(tmp_path))
+    with pytest.raises(ValueError):
+        AutoSAT(instances=str(tmp_path), test_instances=[tmp_path / "a.cnf"])

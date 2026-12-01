@@ -47,6 +47,7 @@ Structured Scientific Program/Search
 - ``number_theory``
 - ``matrix_multiplication``
 - ``geometry``
+- ``sat``
 
 .. _taxonomy_ml_pipeline_optimization:
 
@@ -819,3 +820,66 @@ Unit Square Packing
         .. math::
             (x - x_i)^2 + (y - y_i) = r_i^2 \text{ must lie entirely within the square}
             \quad \forall i
+
+-----------
+
+SAT Solving
+^^^^^^^^^^^
+
+Methodology class: :ref:`Structured Scientific Program/Search
+<taxonomy_structured_scientific_program_search>`.
+
+AutoSAT (EasySAT heuristics)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Registry key ``autosat``, class :class:`iohblade.benchmarks.sat.autosat.AutoSAT`.
+
+- Reproduces AutoSAT (Sun et al., 2024, `arXiv:2402.10705
+  <https://arxiv.org/abs/2402.10705>`_): the LLM rewrites the nine heuristic
+  functions of the CDCL solver `EasySAT
+  <https://github.com/shaowei-cai-group/EasySAT>`_ (restart, reduce,
+  rephase and variable bumping, plus their conditions). The rest of the
+  solver is fixed.
+- Solutions are **C++**, not Python: each candidate is spliced into the
+  solver, compiled with ``g++`` and run on every training instance in
+  parallel, under CPU-time and memory limits (Linux).
+- Every answer is checked: SAT models against the formula, UNSAT answers
+  against the instance's known status. Wrong answers, crashes, compile
+  errors and code that breaks the rules (other functions, globals,
+  includes, printing, file or process calls) score :math:`-\infty`.
+- Fitness: minus the PAR-2 score, the mean CPU time with unsolved
+  instances counted as twice the timeout (higher is better).
+- Instances: ``train_instances`` / ``test_instances`` (lists of CNF files),
+  or ``instances``, a folder of ``*.cnf`` files split into training and
+  test sets (``test_fraction``, ``split_seed``). Known statuses come from
+  ``expected`` or the folder's ``labels.json``
+  (``{"labels": {"file.cnf": "SAT", ...}}``). UNSAT answers on unlabelled
+  instances are accepted unverified.
+- Give the LLM ``code_pattern=CPP_CODE_PATTERN`` (from
+  ``iohblade.benchmarks.sat``) so that C++ code blocks are extracted.
+- The problem's ``components`` and ``merge_components`` let
+  :class:`~iohblade.methods.modular_ea.ModularEA`, the paper's (1+1) EA,
+  rewrite a few functions at a time.
+
+In a YAML experiment:
+
+.. code-block:: yaml
+
+    llms:
+      model:
+        provider: gemini
+        model: gemini-3.5-flash-lite
+        api_key: ${env:GEMINI_API_KEY}
+        params:
+          code_pattern: '```[\w+-]*\n(.*?)\n```'   # CPP_CODE_PATTERN
+    problems:
+      - type: autosat
+        smoke_test_solution: path/to/iohblade/benchmarks/sat/easysat/baseline_heuristics.cpp
+        params:
+          instances: /path/to/cnf/folder   # relative paths start at the working folder
+          timeout: 60
+
+The example in the prompt is C++, so ``iohblade check`` needs
+``smoke_test_solution``: ``easysat/baseline_heuristics.cpp`` holds
+EasySAT's own heuristics. ``examples/run-autosat.py`` and
+``examples/demo-autosat-single.py`` run the problem from Python.
