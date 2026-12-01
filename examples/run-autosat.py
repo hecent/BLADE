@@ -113,7 +113,8 @@ if __name__ == "__main__":
         budget=args.budget,
         name="LLaMEA-1+1",
         initial_solutions=[baseline],
-        mutation_prompts=[
+        # LLaMEA >= 1.4 takes operators; a string is a one-parent mutation.
+        operators=[
             "Rewrite one or more of the nine heuristic functions to make "
             "the solver faster on these instances, keeping it correct."
         ],
