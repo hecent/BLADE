@@ -126,6 +126,11 @@ if __name__ == "__main__":
         help="solvers timed at once; above 1 they slow each other down",
     )
     parser.add_argument("--repeats", type=int, default=3, help="timings per solver")
+    parser.add_argument(
+        "--include-unfinished",
+        action="store_true",
+        help="also analyse runs that have not finished (marked partial)",
+    )
     args = parser.parse_args()
 
     settings = json.loads((args.results / "comparison.json").read_text())
@@ -143,23 +148,32 @@ if __name__ == "__main__":
     )
     baseline_funcs = extract_functions(problem.baseline_heuristics)
 
-    # Finished runs are listed in experimentlog.jsonl with their method and
-    # seed; runs still in progress are left out.
-    finished = {}
-    exp_log = args.results / "experimentlog.jsonl"
-    if exp_log.exists():
-        for line in open(exp_log):
-            entry = json.loads(line)
-            finished[entry["log_dir"]] = (entry["method_name"], entry["seed"])
+    # progress.json lists every run with its method, seed and end time;
+    # unfinished runs are left out unless --include-unfinished is given.
+    progress = json.loads((args.results / "progress.json").read_text())
     runs = []
-    for log in sorted(args.results.glob("run-*/log.jsonl")):
-        if log.parent.name not in finished:
-            print(f"Skipping unfinished run {log.parent.name}")
+    for entry in progress["runs"]:
+        log = args.results / entry["log_dir"] / "log.jsonl"
+        unfinished = entry.get("end_time") is None
+        if not log.exists() or (unfinished and not args.include_unfinished):
+            print(f"Skipping unfinished run {entry['log_dir']}")
             continue
-        method, seed = finished[log.parent.name]
         run = read_run(log, baseline_funcs)
-        run.update({"run": log.parent.name, "method": method, "seed": seed})
+        run.update(
+            {
+                "run": entry["log_dir"],
+                "method": entry["method_name"],
+                "seed": entry["seed"],
+                "finished": not unfinished,
+            }
+        )
         runs.append(run)
+    partial = [r for r in runs if not r["finished"]]
+    if partial:
+        print(
+            f"Including {len(partial)} unfinished runs (as of their last "
+            "evaluation); their method's numbers are not final."
+        )
     if not runs:
         raise SystemExit(f"No run logs found under {args.results}")
     print(
@@ -239,8 +253,9 @@ if __name__ == "__main__":
             "outcomes": dict(total),
             "mean_functions_changed": [r["mean_functions_changed"] for r in rs],
         }
+        tag = " (partial)" if any(not r["finished"] for r in rs) else ""
         print(
-            f"  {method:18s} seeds {len(rs)}  "
+            f"  {method + tag:28s} seeds {len(rs)}  "
             f"train speed-up {spread([r['train_speedup'] for r in rs])}  "
             f"test speed-up {spread([r['test_speedup'] for r in rs])}  "
             f"valid {total['valid']}/{evals}  "
@@ -267,6 +282,7 @@ if __name__ == "__main__":
             "method",
             "seed",
             "run",
+            "finished",
             "evaluations",
             "train_par2_start",
             "train_par2_best",
