@@ -22,6 +22,7 @@ records the settings for the analysis step.
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 from iohblade.benchmarks.sat import CPP_CODE_PATTERN, AutoSAT
@@ -40,6 +41,37 @@ SMALL_PROMPT = (
     "solver faster on these instances, keeping every other function exactly "
     "as it is and the solver correct."
 )
+MAX_FAILED_CALLS = 5
+
+
+class GuardedGemini(Gemini_LLM):
+    """Gemini that ends the experiment after repeated failed calls.
+
+    The search methods catch a failed LLM call and score it as an empty,
+    invalid candidate, which still uses up budget. An account problem
+    (e.g. HTTP 402 Payment Required) would then silently fill every run
+    with empty candidates, so after MAX_FAILED_CALLS failures in a row the
+    whole process stops: all runs share the account.
+    """
+
+    def query(self, session, **kwargs):
+        try:
+            message = super().query(session, **kwargs)
+        except Exception as e:
+            self._failed_calls = getattr(self, "_failed_calls", 0) + 1
+            if self._failed_calls >= MAX_FAILED_CALLS:
+                print(
+                    f"STOPPING: {self._failed_calls} LLM calls in a row failed. "
+                    f"Last error: {e!r}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                os._exit(3)
+            raise
+        self._failed_calls = 0
+        return message
+
+
 METHODS = ("autosat-ea", "llamea-1+1", "llamea-1+1-small", "llamea-4+8", "random")
 
 
@@ -120,7 +152,7 @@ if __name__ == "__main__":
     if cores > (os.cpu_count() or cores):
         print("Warning: more solver processes than cores; timings will be noisy.")
 
-    llm = Gemini_LLM(
+    llm = GuardedGemini(
         os.getenv("GEMINI_API_KEY"), args.model, code_pattern=CPP_CODE_PATTERN
     )
     baseline = Solution(
